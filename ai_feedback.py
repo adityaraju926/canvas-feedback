@@ -1,8 +1,19 @@
 import json
-from groq import Groq
-from config import GROQ_API_KEY, GROQ_MODEL
+import requests
+from config import API_BASE, API_KEY, MODEL
 
-client = Groq(api_key=GROQ_API_KEY)
+
+def _chat(messages: list[dict], temperature: float = 0.2) -> str:
+    response = requests.post(
+        f"{API_BASE}/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={"model": MODEL, "messages": messages, "temperature": temperature},
+    )
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"]["content"].strip()
 
 
 def generate_rubric(assignment_prompt: str) -> list[dict]:
@@ -14,19 +25,13 @@ def generate_rubric(assignment_prompt: str) -> list[dict]:
         "and \"type\" (either \"written\" or \"code\"). "
         "Return ONLY a JSON array of these objects — no explanation, no markdown."
     )
-    response = client.chat.completions.create(
-        model=GROQ_MODEL,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": f"Assignment prompt:\n\n{assignment_prompt}"},
-        ],
-        temperature=0.2,
-    )
-    raw = response.choices[0].message.content.strip()
+    raw = _chat([
+        {"role": "system", "content": system},
+        {"role": "user", "content": f"Assignment prompt:\n\n{assignment_prompt}"},
+    ], temperature=0.2)
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        # Try to extract a JSON array if the model added surrounding text
         start, end = raw.find("["), raw.rfind("]")
         if start != -1 and end != -1:
             return json.loads(raw[start : end + 1])
@@ -70,15 +75,10 @@ def score_submission(
         f"Rubric:\n{rubric_text}\n\n"
         f"Student submission:\n{submission_text}"
     )
-    response = client.chat.completions.create(
-        model=GROQ_MODEL,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": user_msg},
-        ],
-        temperature=0.3,
-    )
-    raw = response.choices[0].message.content.strip()
+    raw = _chat([
+        {"role": "system", "content": system},
+        {"role": "user", "content": user_msg},
+    ], temperature=0.3)
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
